@@ -53,4 +53,4 @@ for ((attempt=0; attempt<100; attempt++)); do
     sleep 0.1
 done
 [[ -n "${WAYLAND_DISPLAY:-}" ]] || { echo 'Wayland socket did not appear' >&2; exit 1; }
-timeout 180s python3 "$scripts/../validation/managed/smoke.py" "$binary" --output "$output" "${probe[@]}"
+timeout 180s python3 "${OPS_MANAGED_PROBE:-$scripts/../validation/managed/smoke.py}" "$binary" --output "$output" "${probe[@]}"

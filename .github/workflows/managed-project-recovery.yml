@@ -1,0 +1,60 @@
+name: Compare managed drawing project recovery on Linux AppImages
+on:
+  push:
+    branches: [validation/managed-project-recovery]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+            artifact: 15279307291
+            digest: 4016c4e0700a23e3bac8e013c1ff3654c009f1deb5ac0773be178edc1701798c
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            artifact: 15279745097
+            digest: 79551668c52ede20ad6a27f7175539b1f67254365475c6e215c43e3208ef9f58
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    env:
+      repo: OpenAEC-Foundation/open-pointcloud-studio
+      package: open-pointcloud-studio_2026.48.0_${{ matrix.arch }}.AppImage
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install headless Wayland and Mesa software rendering
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y labwc mesa-vulkan-drivers libegl1 libgl1-mesa-dri
+      - name: Download and verify the release and candidate packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir released candidate
+          cd released
+          gh release download v2026.48.0 -R "$repo" -p "$package" -p "$package.sha256"
+          sha256sum --check "$package.sha256"
+          cd ../candidate
+          gh api "repos/$repo/actions/artifacts/${{ matrix.artifact }}/zip" > package.zip
+          echo '${{ matrix.digest }}  package.zip' | sha256sum -c -
+          unzip -q package.zip "$package"
+          cd ..
+          for dir in released candidate; do
+            (cd "$dir" && chmod +x "$package" && "./$package" --appimage-extract > /dev/null)
+          done
+      - name: Reproduce release data loss and check candidate recovery
+        env:
+          OPS_MANAGED_PROBE: native/validation/managed/project_recovery.py
+        run: |
+          EXPECTED_MESH_STEP=not_run bash native/packaging/managed-wayland-smoke.sh released/squashfs-root/AppRun proof/released
+          EXPECTED_MESH_STEP=skipped bash native/packaging/managed-wayland-smoke.sh candidate/squashfs-root/AppRun proof/candidate
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: project-recovery-${{ matrix.arch }}
+          path: proof/
+          if-no-files-found: warn
