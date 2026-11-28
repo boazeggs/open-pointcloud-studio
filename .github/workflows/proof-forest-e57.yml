@@ -1,0 +1,76 @@
+name: Check TLSLeAF E57 station and point records
+on:
+  push:
+    branches: [validation/forest-e57-station-records]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            archive: linux-amd64.tar.gz
+            artifact: 15267016376
+            digest: 76a0c49388831462dbf63999a963fba11bf6d7f3f85a9597b964a792f65b1aa9
+            binary: open-pointcloud-studio
+          - runner: windows-2025
+            archive: windows-x64.zip
+            artifact: 15266842013
+            digest: cc26a6ad84fda745edce32053386686589297a818958f478d3211029953cb68b
+            binary: open-pointcloud-studio.exe
+          - runner: macos-15
+            archive: macos-universal.tar.gz
+            artifact: 15266588681
+            digest: 1b7d132351b74c61708e8494617c7301dd65e32a65ad516a6015950d43c94af6
+            binary: open-pointcloud-studio
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: OpenAEC-Foundation/open-pointcloud-studio
+      OPENBLAS_NUM_THREADS: 1
+      PYTHONUTF8: 1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Download the pinned scan, release and PR build
+        run: |
+          verify_sum() {
+            if command -v sha256sum >/dev/null; then sha256sum -c "$1"; else shasum -a 256 -c "$1"; fi
+          }
+          mkdir data release pr
+          cd data
+          curl -fLSs --retry 3 'https://drive.usercontent.google.com/download?id=1Ov7vWFr9DxS59xYAPCWN9JeRHHdD3lP9&export=download&confirm=t' -o forest.ptx
+          echo 'a0d8fa08bd6cd594a4432d4effced5c270e606bda73b977b10063e85bfaf0920  forest.ptx' | verify_sum -
+          cd ..
+          archive=open-pointcloud-studio_2026.48.0_${{ matrix.archive }}
+          gh release download v2026.48.0 -R "$REPO" -p "$archive" -p "$archive.sha256"
+          verify_sum "$archive.sha256"
+          if [[ "$archive" == *.zip ]]; then unzip -q "$archive" -d release; else tar -xf "$archive" -C release; fi
+          gh api "repos/$REPO/actions/artifacts/${{ matrix.artifact }}/zip" > pr.zip
+          echo '${{ matrix.digest }}  pr.zip' | verify_sum -
+          unzip -q pr.zip -d pr
+          python -m pip install --only-binary=:all: pye57==0.4.19
+      - name: Export the full scan and its central section
+        run: |
+          released=$(find release -type f -name '${{ matrix.binary }}' -print -quit)
+          current=pr/${{ matrix.binary }}
+          chmod +x "$released" "$current"
+          "$released" --export data/forest.ptx data/release.e57
+          "$current" --export data/forest.ptx data/pr.e57
+          "$current" --section data/forest.ptx '-5,-5,-1,5,5,15' data/pr-section.e57
+      - name: Independently compare the E57s with every source point
+        run: python native/validation/ptx/compare_forest_e57.py data | tee report.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: forest-e57-${{ matrix.runner }}
+          path: report.json
+          if-no-files-found: error
