@@ -26,6 +26,7 @@ sources.add_argument('--photo-source',type=Path,help='Real E57 with an embedded 
 sources.add_argument('--station-source',type=Path,help='Optional real E57 with station 0 photographs')
 parser.add_argument('--output',type=Path,required=True)
 parser.add_argument('--windows-drag', action='store_true', help='Build the four-pane layout with native Windows mouse input')
+parser.add_argument('--macos-drag', type=Path, help='Build the four-pane layout with the macOS pointer helper')
 args=parser.parse_args()
 gestures=[]
 if args.windows_drag:
@@ -167,13 +168,16 @@ with tempfile.TemporaryDirectory(prefix='ops-layout-restart-') as directory:
             assert time.monotonic()<deadline, panes
             time.sleep(.1)
     def split(label, side, expected):
-        if not args.windows_drag:
+        if not (args.windows_drag or args.macos_drag):
             api('split_pane',side=side)
             return
         def capture(stage):
             api('screenshot',path=str(output/f'{label}-{stage}.png'),base64=False,max_edge=4096,window=True)
         capture('before')
-        gesture=windows_drag.drag(main_windows[first.pid], label)
+        if args.macos_drag:
+            gesture=json.loads(subprocess.check_output([args.macos_drag,str(first.pid),label],text=True))
+        else:
+            gesture=windows_drag.drag(main_windows[first.pid], label)
         capture('after')
         workspace=api('list_panes')['workspace']
         gesture['workspace']=workspace
@@ -394,7 +398,7 @@ with tempfile.TemporaryDirectory(prefix='ops-layout-restart-') as directory:
                 'station_source':bool(args.station_source),'render_changed_pixels':counts,'source_sha256':source_hash,'source_unchanged':True}
         if args.recover_photo_window:
             result['satellite_pane_recovered_in_main']=True
-        if args.windows_drag:
+        if args.windows_drag or args.macos_drag:
             result['native_pointer_drags']=[step['label'] for step in gestures]
         result.update(linked_report)
         if args.sheets:
