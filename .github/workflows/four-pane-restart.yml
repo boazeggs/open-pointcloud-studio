@@ -75,7 +75,21 @@ jobs:
             echo "$rc" > "proof/$trial/status.txt"
             cat "proof/$trial/test.log"
           done
-          test "$(cat proof/fixed-1/status.txt)" = 0 && test "$(cat proof/fixed-2/status.txt)" = 0 && test "$(cat proof/released-reselect/status.txt)" = 0
+          python - <<'PYTHON'
+          import json
+          from pathlib import Path
+          for trial in sorted(Path('proof').iterdir()):
+              status = int((trial/'status.txt').read_text())
+              state = json.loads((trial/'created-elevation.json').read_text())['workspace']['windows'][0]['root']
+              counts = [len(state[side]['pane']['tabs']) for side in ('first','second')]
+              if status:
+                  assert trial.name in ('released-1','released-2'), trial
+                  gestures = json.loads((trial/'gestures.json').read_text())
+                  assert [g['label'] for g in gestures] == ['plan','elevation'] and counts == [2,1], (trial,counts)
+              else:
+                  assert counts == [1,2] and json.loads((trial/'result.json').read_text())['four_panes_restored'], trial
+              print(trial.name, status, counts)
+          PYTHON
       - uses: actions/upload-artifact@v4
         if: always()
         with:

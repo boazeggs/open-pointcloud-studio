@@ -10,7 +10,6 @@ func stop(_ message: String) -> Never {
 guard CGPreflightPostEventAccess() else { stop("The runner has no permission to send pointer events.") }
 let pid = Int32(CommandLine.arguments[1])!
 let label = CommandLine.arguments[2]
-let app = NSRunningApplication(processIdentifier: pid)!
 // The discovery file can be published before AppKit maps the first window.
 let deadline = Date().addingTimeInterval(20)
 while true {
@@ -20,6 +19,7 @@ while true {
     Thread.sleep(forTimeInterval:0.2)
 }
 if label != "fit" {
+    guard let app = NSRunningApplication(processIdentifier:pid) else { stop("Studio is not registered with AppKit.") }
     app.activate(options: [.activateIgnoringOtherApps])
     Thread.sleep(forTimeInterval:0.4)
     guard app.isActive else { stop("Studio is not the frontmost application.") }
