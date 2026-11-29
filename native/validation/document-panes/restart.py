@@ -83,6 +83,8 @@ with tempfile.TemporaryDirectory(prefix='ops-layout-restart-') as directory:
                 handle=int(subprocess.check_output(['powershell.exe','-NoProfile','-Command',query],text=True))
                 if handle:
                     main_windows[process.pid]=handle
+                    if args.windows_drag:
+                        windows_drag.fit(handle)
                     break
                 assert time.monotonic()<deadline, 'Main window did not open'
                 time.sleep(.1)

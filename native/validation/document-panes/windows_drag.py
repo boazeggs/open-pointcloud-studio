@@ -15,6 +15,15 @@ def prepare():
     user32.SetProcessDPIAware()
 
 
+def fit(hwnd):
+    desktop = wintypes.RECT()
+    assert user32.SystemParametersInfoW(0x30, 0, ctypes.byref(desktop), 0)
+    width = min(1200, desktop.right - desktop.left - 12)
+    height = min(850, desktop.bottom - desktop.top - 12)
+    assert user32.MoveWindow(wintypes.HWND(hwnd), desktop.left + 6, desktop.top + 6, width, height, True)
+    time.sleep(.6)
+
+
 def drag(hwnd, label):
     user32.SetForegroundWindow(hwnd)
     time.sleep(.3)
