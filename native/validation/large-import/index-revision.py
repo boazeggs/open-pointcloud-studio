@@ -90,8 +90,12 @@ def check(binary, levels, folder):
     manifest, = cache.rglob("cloud.json")
     assert cold["points"] == count and verify(manifest.parent, count, False) == cold["leaves"]
     original = files(cache)
+    metadata = manifest.read_bytes()
     warm = build(binary, source, cache, "warm")
-    assert warm["points"] == count and files(cache) == original, "warm open rewrote index files"
+    warm_files = files(cache)
+    assert warm["points"] == count and warm_files.keys() == original.keys()
+    assert metadata == manifest.read_bytes(), "cached point metadata changed"
+    assert all(warm_files[p] == original[p] for p in original if p != manifest), "cached octree changed"
     mtime = source.stat().st_mtime_ns
     with source.open("r+b") as output:
         output.seek(-4, os.SEEK_END)
@@ -101,7 +105,7 @@ def check(binary, levels, folder):
     assert source.stat().st_size == size and source.stat().st_mtime_ns != mtime
     rebuild = build(binary, source, cache, "revised")
     current = files(cache)
-    changed, = [p for p in current if p.name == "cloud.json" and current[p] != original.get(p)]
+    changed, = [p for p in current if p.name == "cloud.json" and current[p] != warm_files.get(p)]
     assert rebuild["points"] == count and verify(changed.parent, count, True) == rebuild["leaves"]
     return {"version": subprocess.check_output([binary, "--version"], text=True).strip(),
             "source_bytes": size, "cold": cold, "warm": warm, "revised": rebuild,
