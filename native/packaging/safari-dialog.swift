@@ -1,3 +1,4 @@
+import Vision
 import AppKit
 import ApplicationServices
 import Foundation
@@ -36,5 +37,38 @@ for app in NSWorkspace.shared.runningApplications {
             guard AXUIElementPerformAction(item,kAXPressAction as CFString) == .success else { exit(1) }
             exit(0)
         }
+    }
+}
+
+// Some system dialogs are visible on the desktop but absent from the AX tree.
+// Only click the OCR-located Open button when the complete matching prompt is visible.
+if !download {
+    let screenshot = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("studio-confirmation.png")
+    let grab = Process()
+    grab.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+    grab.arguments = ["-x", "-D", "1", screenshot.path]
+    try grab.run()
+    grab.waitUntilExit()
+    if grab.terminationStatus != 0 { exit(0) }
+    defer { try? FileManager.default.removeItem(at: screenshot) }
+    let request = VNRecognizeTextRequest()
+    request.recognitionLevel = .accurate
+    try VNImageRequestHandler(url: screenshot).perform([request])
+    let lines = (request.results ?? []).compactMap { item in item.topCandidates(1).first.map { ($0.string.lowercased(), item.boundingBox) } }
+    let text = lines.map { $0.0 }.joined(separator: " ")
+    guard text.contains("open pointcloud studio"), text.contains("downloaded from the internet"),
+          text.contains("are you sure you want to open it"), text.contains("safari downloaded"),
+          text.contains("apple checked"), lines.contains(where: { $0.0 == "cancel" }),
+          let button = lines.first(where: { $0.0 == "open" })?.1 else { exit(0) }
+    let bounds = CGDisplayBounds(CGMainDisplayID())
+    let point = CGPoint(x: bounds.minX + button.midX * bounds.width, y: bounds.minY + (1 - button.midY) * bounds.height)
+    let proof = URL(fileURLWithPath: "proof/first-launch-confirmation.png")
+    if !FileManager.default.fileExists(atPath: proof.path) {
+        try FileManager.default.copyItem(at: screenshot, to: proof)
+    }
+    print("Observed the macOS internet-download confirmation for Open Pointcloud Studio. Clicked Open.")
+    for type in [CGEventType.leftMouseDown, CGEventType.leftMouseUp] {
+        CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: .left)?.post(tap: .cghidEventTap)
+        usleep(100000)
     }
 }
