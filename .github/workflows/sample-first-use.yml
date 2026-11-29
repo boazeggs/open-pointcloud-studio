@@ -23,9 +23,8 @@ jobs:
       - name: Prepare a fresh graphical session
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends openbox thunar xvfb xdotool tesseract-ocr python3-pil liblzf1 mesa-vulkan-drivers
+          sudo apt-get install -y --no-install-recommends openbox thunar xvfb xdotool tesseract-ocr python3-pil liblzf1 libxkbcommon-x11-0 mesa-vulkan-drivers
           mkdir -p proof "$HOME/Downloads"
-          xdg-mime default google-chrome.desktop x-scheme-handler/https
           google-chrome --version
       - name: Use the sample link, drag from Downloads and pick two measured points
         env:

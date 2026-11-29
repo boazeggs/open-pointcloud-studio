@@ -85,6 +85,10 @@ def source_points():
 
 
 def run():
+    config = temp / "first-use-config"
+    config.mkdir()
+    os.environ.update(XDG_CONFIG_HOME=str(config), XDG_CACHE_HOME=str(temp/"first-use-cache"))
+    subprocess.run(["xdg-mime","default","google-chrome.desktop","x-scheme-handler/https"],check=True)
     assert not download.exists()
     assert subprocess.check_output(["xdg-mime","query","default","x-scheme-handler/https"], text=True).strip() == "google-chrome.desktop"
     subprocess.Popen(["openbox"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -93,9 +97,7 @@ def run():
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     browser = wait(lambda: window("--class", "google-chrome"), "Chrome")
     x("windowminimize", browser)
-    config = temp / "first-use-config"
-    env = {**os.environ, "XDG_CONFIG_HOME":str(config), "XDG_CACHE_HOME":str(temp/"first-use-cache")}
-    app = subprocess.Popen([temp/"studio/open-pointcloud-studio"], env=env, stdout=subprocess.DEVNULL)
+    app = subprocess.Popen([temp/"studio/open-pointcloud-studio"], stdout=subprocess.DEVNULL)
     info = config / f"open-pointcloud-studio-native/instances/instance-{app.pid}.json"
     wait(info.exists, "new Studio profile")
     discovery = json.loads(info.read_text())
