@@ -1,7 +1,7 @@
-name: Build and restore a four-pane layout with the macOS pointer
+name: Compare pane focus on macOS before and after PR 98
 on:
   push:
-    branches: [validation/macos-four-pane-drag-101]
+    branches: [validation/macos-four-pane-focus-98]
 permissions:
   contents: read
   actions: read
@@ -12,8 +12,8 @@ jobs:
       matrix:
         include:
           - runner: macos-15
-            artifact: '15309137991'
-            digest: b08033bd056bc0713fac64d83ff235f9f05cc4e91f20df8b0e5a0fc03de8b535
+            artifact: '15228260860'
+            digest: bad7a385a0b45b5b66710e2c1d461860072604157512388b1118ef1bfc824fd2
             binary: open-pointcloud-studio
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 12
@@ -25,7 +25,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Verify the native build from integration run 46257994327
+      - name: Verify the native build from integration run 46058094105
         env:
           GH_TOKEN: ${{ github.token }}
           ARTIFACT: ${{ matrix.artifact }}
@@ -33,6 +33,9 @@ jobs:
         run: |
           gh api "repos/OpenAEC-Foundation/open-pointcloud-studio/actions/artifacts/$ARTIFACT/zip" > build.zip
           python -c "import hashlib,os; assert hashlib.file_digest(open('build.zip','rb'),'sha256').hexdigest()==os.environ['DIGEST']"
+          gh release download v2026.48.0 -R OpenAEC-Foundation/open-pointcloud-studio --pattern open-pointcloud-studio_2026.48.0_macos-universal.tar.gz --output published.tar.gz
+          echo 'ea96258b12254f1fe9d37a411a6b01328f208472398ba5fb76d1366cd858f648  published.tar.gz' | shasum -a 256 -c -
+          tar xzf published.tar.gz
           unzip -q build.zip -d bin
           chmod +x bin/${{ matrix.binary }}
       - name: Give both launches the same macOS desktop work area
@@ -57,11 +60,25 @@ jobs:
         run: |
           python -m pip install --only-binary=:all: numpy Pillow
           swiftc native/validation/document-panes/macos_drag.swift -o bin/pointer
-          python native/validation/document-panes/restart.py bin/${{ matrix.binary }} --drawings --macos-drag bin/pointer --output proof
+          mkdir -p proof
+          release=open-pointcloud-studio_2026.48.0_macos-universal/open-pointcloud-studio
+          for trial in released-1 fixed-1 released-2 fixed-2 released-reselect; do
+            extra=()
+            case $trial in
+              fixed-*) app=bin/open-pointcloud-studio ;;
+              released-reselect) app=$release; extra+=(--reselect-plan) ;;
+              *) app=$release ;;
+            esac
+            mkdir -p "proof/$trial"
+            rc=0
+            python native/validation/document-panes/restart.py "$app" --drawings --macos-drag bin/pointer --output "proof/$trial" "${extra[@]}" >"proof/$trial/test.log" 2>&1 || rc=$?
+            echo "$rc" > "proof/$trial/status.txt"
+            cat "proof/$trial/test.log"
+          done
+          test "$(cat proof/fixed-1/status.txt)" = 0 && test "$(cat proof/fixed-2/status.txt)" = 0 && test "$(cat proof/released-reselect/status.txt)" = 0
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: four-pane-${{ matrix.runner }}
           path: |
-            proof/*.json
-            proof/*.png
+            proof/

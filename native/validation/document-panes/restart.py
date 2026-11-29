@@ -27,6 +27,7 @@ sources.add_argument('--station-source',type=Path,help='Optional real E57 with s
 parser.add_argument('--output',type=Path,required=True)
 parser.add_argument('--windows-drag', action='store_true', help='Build the four-pane layout with native Windows mouse input')
 parser.add_argument('--macos-drag', type=Path, help='Build the four-pane layout with the macOS pointer helper')
+parser.add_argument('--reselect-plan', action='store_true', help='Explicitly reselect the lower plan before creating the elevation')
 args=parser.parse_args()
 gestures=[]
 if args.windows_drag:
@@ -213,7 +214,10 @@ with tempfile.TemporaryDirectory(prefix='ops-layout-restart-') as directory:
             assert not args.station_source, 'The 2 x 2 probe uses the measured XYZ fixture'
             wait_job(api,api('create_drawing',kind='plan',height=.45,thickness=.2,sample_percent=100,name='Restart plan'))
             split('plan','below',2)
+            if args.reselect_plan:
+                api('show_tab',name='Restart plan')
             wait_job(api,api('create_drawing',kind='elevation',side='front',sample_percent=100,name='Restart elevation'))
+            (output/'created-elevation.json').write_text(json.dumps(api('list_panes'),indent=2))
             split('elevation','right',3)
             api('show_tab',index=0)
         if args.station_source:
