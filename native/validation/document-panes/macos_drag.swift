@@ -1,4 +1,5 @@
 import AppKit
+import ApplicationServices
 import CoreGraphics
 import Foundation
 
@@ -10,9 +11,25 @@ guard CGPreflightPostEventAccess() else { stop("The runner has no permission to 
 let pid = Int32(CommandLine.arguments[1])!
 let label = CommandLine.arguments[2]
 let app = NSRunningApplication(processIdentifier: pid)!
-app.activate(options: [.activateIgnoringOtherApps])
+app.activate(options: [])
 Thread.sleep(forTimeInterval: 0.4)
 guard app.isActive else { stop("Studio is not the frontmost application.") }
+if label == "fit" {
+    let application = AXUIElementCreateApplication(pid)
+    var item: CFTypeRef?
+    var result = AXUIElementCopyAttributeValue(application, kAXWindowsAttribute as CFString, &item)
+    guard result == .success, let list = item as? [AXUIElement], let main = list.first else { stop("Cannot read Studio window geometry: "+String(result.rawValue)) }
+    let display = CGDisplayBounds(CGMainDisplayID())
+    var origin = CGPoint(x:display.minX+20, y:display.minY+55)
+    var size = CGSize(width:min(1200,display.width-40),height:min(800,display.height-85))
+    for (key,value) in [(kAXSizeAttribute,AXValueCreate(.cgSize,&size)!),(kAXPositionAttribute,AXValueCreate(.cgPoint,&origin)!)] {
+        result = AXUIElementSetAttributeValue(main,key as CFString,value)
+        guard result == .success else { stop("Cannot fit Studio window: "+String(result.rawValue)) }
+    }
+    print("Fitted window to", origin, size, "on", display)
+    Thread.sleep(forTimeInterval:0.7)
+    exit(0)
+}
 let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)! as! [[String: Any]]
 guard let window = windows.first(where: { ($0[kCGWindowOwnerPID as String] as? Int32) == pid && ($0[kCGWindowLayer as String] as? Int) == 0 }),
       let bounds = window[kCGWindowBounds as String] as? [String: Double],
@@ -29,7 +46,7 @@ default: stop("Unknown gesture.")
 }
 func send(_ type: CGEventType, _ at: CGPoint) {
     let point = CGPoint(x:x+at.x,y:y+at.y)
-    guard CGDisplayBounds(CGMainDisplayID()).contains(point) else { stop("Gesture outside the screen.") }
+    guard CGDisplayBounds(CGMainDisplayID()).contains(point) else { stop("Gesture outside the screen: "+String(describing:point)+" window "+String(describing:bounds)+" screen "+String(describing:CGDisplayBounds(CGMainDisplayID()))) }
     let e = CGEvent(mouseEventSource:nil,mouseType:type,mouseCursorPosition:point,mouseButton:.left)!
     e.post(tap:.cghidEventTap)
     Thread.sleep(forTimeInterval:0.15)

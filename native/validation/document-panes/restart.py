@@ -107,6 +107,8 @@ with tempfile.TemporaryDirectory(prefix='ops-layout-restart-') as directory:
                 time.sleep(.1)
             time.sleep(1)
             api('status')
+        if args.macos_drag:
+            subprocess.run([args.macos_drag,str(process.pid),"fit"],check=True)
         return process,log,api
     def stop(process,log):
         if process.poll() is None:
