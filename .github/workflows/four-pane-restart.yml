@@ -1,7 +1,7 @@
-name: Restore model, panorama and two drawings on native desktops
+name: Build and restore a four-pane layout with the Windows mouse
 on:
   push:
-    branches: [validation/four-pane-restart-101]
+    branches: [validation/windows-four-pane-drag-101]
 permissions:
   contents: read
   actions: read
@@ -12,13 +12,9 @@ jobs:
       matrix:
         include:
           - runner: windows-2025
-            artifact: '15279529876'
-            digest: c58e43c1a985d1ca0c16712ecf50edee49515717257e856fa41b826aed13d9a7
+            artifact: '15310200222'
+            digest: 756e490eaed9483b214511d3eb6d14188faaa534ce17e0948a72877bcceb9840
             binary: open-pointcloud-studio.exe
-          - runner: macos-15
-            artifact: '15279851549'
-            digest: 5e94e8fa0fe8d651f4d50f794cf519cbc45a36eb45728fb53d516f5ba9d1c330
-            binary: open-pointcloud-studio
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 12
     defaults:
@@ -29,7 +25,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Verify the native build from integration run 46184323977
+      - name: Verify the native build from integration run 46257994327
         env:
           GH_TOKEN: ${{ github.token }}
           ARTIFACT: ${{ matrix.artifact }}
@@ -39,28 +35,10 @@ jobs:
           python -c "import hashlib,os; assert hashlib.file_digest(open('build.zip','rb'),'sha256').hexdigest()==os.environ['DIGEST']"
           unzip -q build.zip -d bin
           chmod +x bin/${{ matrix.binary }}
-      - name: Give both launches the same macOS desktop work area
-        if: runner.os == 'macOS'
-        run: |
-          defaults write com.apple.dock autohide -bool true
-          killall Dock
-          swift - <<'SWIFT'
-          import CoreGraphics
-          import Foundation
-          let display = CGMainDisplayID()
-          let modes = CGDisplayCopyAllDisplayModes(display, nil)! as! [CGDisplayMode]
-          print("Available desktop modes:", modes.map { "\($0.width)x\($0.height)" })
-          if let mode = modes.filter({ $0.width >= 1440 && $0.height >= 1000 })
-                             .min(by: { $0.width * $0.height < $1.width * $1.height }) {
-              guard CGDisplaySetDisplayMode(display, mode, nil) == .success else { exit(1) }
-          }
-          print("Configured desktop:", CGDisplayPixelsWide(display), CGDisplayPixelsHigh(display))
-          SWIFT
-          sleep 3
       - name: Compare four annotated panes across two native Studio processes
         run: |
           python -m pip install --only-binary=:all: numpy Pillow
-          python native/validation/document-panes/restart.py bin/${{ matrix.binary }} --drawings --output proof
+          python native/validation/document-panes/restart.py bin/${{ matrix.binary }} --drawings --windows-drag --output proof
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -25,7 +25,14 @@ sources=parser.add_mutually_exclusive_group()
 sources.add_argument('--photo-source',type=Path,help='Real E57 with an embedded spherical panorama')
 sources.add_argument('--station-source',type=Path,help='Optional real E57 with station 0 photographs')
 parser.add_argument('--output',type=Path,required=True)
+parser.add_argument('--windows-drag', action='store_true', help='Build the four-pane layout with native Windows mouse input')
 args=parser.parse_args()
+gestures=[]
+if args.windows_drag:
+    if os.name != 'nt' or not args.drawings:
+        parser.error('--windows-drag requires Windows and --drawings')
+    import windows_drag
+    windows_drag.prepare()
 if args.recover_photo_window and (args.drawings or args.sheets):
     parser.error('--recover-photo-window compares the two-pane model and photo layout')
 if args.photo_source and (args.drawings or args.sheets or args.linked):
@@ -157,6 +164,21 @@ with tempfile.TemporaryDirectory(prefix='ops-layout-restart-') as directory:
                 return
             assert time.monotonic()<deadline, panes
             time.sleep(.1)
+    def split(label, side, expected):
+        if not args.windows_drag:
+            api('split_pane',side=side)
+            return
+        def capture(stage):
+            api('screenshot',path=str(output/f'{label}-{stage}.png'),base64=False,max_edge=4096,window=True)
+        capture('before')
+        gesture=windows_drag.drag(main_windows[first.pid], label)
+        capture('after')
+        workspace=api('list_panes')['workspace']
+        gesture['workspace']=workspace
+        gestures.append(gesture)
+        (output/'gestures.json').write_text(json.dumps(gestures,indent=2))
+        assert len(all_panes(workspace))==expected, gesture
+
     first,log,api=launch('first')
     try:
         api('set_auto_index',enabled=False)
@@ -182,9 +204,9 @@ with tempfile.TemporaryDirectory(prefix='ops-layout-restart-') as directory:
         if args.drawings:
             assert not args.station_source, 'The 2 x 2 probe uses the measured XYZ fixture'
             wait_job(api,api('create_drawing',kind='plan',height=.45,thickness=.2,sample_percent=100,name='Restart plan'))
-            api('split_pane',side='below')
+            split('plan','below',2)
             wait_job(api,api('create_drawing',kind='elevation',side='front',sample_percent=100,name='Restart elevation'))
-            api('split_pane',side='right')
+            split('elevation','right',3)
             api('show_tab',index=0)
         if args.station_source:
             api('open_panorama',index=0,station=0)
@@ -193,7 +215,7 @@ with tempfile.TemporaryDirectory(prefix='ops-layout-restart-') as directory:
         api('set_panorama',yaw=1.2,pitch=.15,field_of_view=1.1)
         if not args.station_source:
             api('photo_blend',value=.37)
-        api('split_pane',side='right')
+        split('photo','right',4)
         api('show_tab',index=0)
         wait_photo(api)
         if args.sheets:
@@ -370,6 +392,8 @@ with tempfile.TemporaryDirectory(prefix='ops-layout-restart-') as directory:
                 'station_source':bool(args.station_source),'render_changed_pixels':counts,'source_sha256':source_hash,'source_unchanged':True}
         if args.recover_photo_window:
             result['satellite_pane_recovered_in_main']=True
+        if args.windows_drag:
+            result['native_pointer_drags']=[step['label'] for step in gestures]
         result.update(linked_report)
         if args.sheets:
             result.update(distinct_sheets_and_paper_cameras_restored=True,paper_annotations_restored=True)
