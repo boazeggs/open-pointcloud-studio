@@ -1,0 +1,52 @@
+name: Restore model, panorama and two drawings on native desktops
+on:
+  push:
+    branches: [validation/four-pane-restart-101]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  restore:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2025
+            artifact: '15279529876'
+            digest: c58e43c1a985d1ca0c16712ecf50edee49515717257e856fa41b826aed13d9a7
+            binary: open-pointcloud-studio.exe
+          - runner: macos-15
+            artifact: '15279851549'
+            digest: 5e94e8fa0fe8d651f4d50f794cf519cbc45a36eb45728fb53d516f5ba9d1c330
+            binary: open-pointcloud-studio
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 12
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify the native build from integration run 46184323977
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT: ${{ matrix.artifact }}
+          DIGEST: ${{ matrix.digest }}
+        run: |
+          gh api "repos/OpenAEC-Foundation/open-pointcloud-studio/actions/artifacts/$ARTIFACT/zip" > build.zip
+          python -c "import hashlib,os; assert hashlib.file_digest(open('build.zip','rb'),'sha256').hexdigest()==os.environ['DIGEST']"
+          unzip -q build.zip -d bin
+          chmod +x bin/${{ matrix.binary }}
+      - name: Compare four annotated panes across two native Studio processes
+        run: |
+          python -m pip install --only-binary=:all: numpy Pillow
+          python native/validation/document-panes/restart.py bin/${{ matrix.binary }} --drawings --output proof
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: four-pane-${{ matrix.runner }}
+          path: |
+            proof/*.json
+            proof/*.png
