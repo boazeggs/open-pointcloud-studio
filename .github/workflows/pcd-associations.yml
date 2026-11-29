@@ -1,0 +1,52 @@
+name: Verify released and corrected Linux PCD associations
+on:
+  push:
+    branches: [validation/linux-pcd-file-types-48]
+permissions:
+  contents: read
+jobs:
+  file-manager:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: amd64
+            sha: 07079f723a6b26755dffa5bdf00683b3883549efa541edac9c1f4e69861ef8a4
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+            sha: 8559067912c351c90089fa087a9b153472644dacbc8f51a2094274859c47fb6e
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install the published DEB and download the two reference files
+        env:
+          ARCH: ${{ matrix.arch }}
+          DEB_SHA: ${{ matrix.sha }}
+        run: |
+          curl -fsSL --retry 3 "https://github.com/OpenAEC-Foundation/open-pointcloud-studio/releases/download/v2026.48.0/open-pointcloud-studio_2026.48.0_${ARCH}.deb" -o studio.deb
+          curl -fsSL --retry 3 https://raw.githubusercontent.com/python-pillow/Pillow/b9a029ae1cfdc4ebddafdbf92ed501a8219f995f/Tests/images/hopper.pcd -o hopper.pcd
+          curl -fsSL --retry 3 https://raw.githubusercontent.com/PointCloudLibrary/data/084fa0e260580cc765ded83de4ec3f495f1d6f1e/tutorials/room_scan1.pcd -o room.pcd
+          sha256sum --check <<SUMS
+          $DEB_SHA  studio.deb
+          476e9ee31f95f78c6803a280b287fe1681ba1c3a89358a7496511b24dae7ae26  hopper.pcd
+          52c373a67d8beaa318b5e8c024f06e219f14acc1db28fa7333ff5dc73840428b  room.pcd
+          SUMS
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends shared-mime-info desktop-file-utils libglib2.0-bin ./studio.deb
+          SMOKE_KEEP_DIR="$RUNNER_TEMP/smoke" bash native/packaging/smoke-test.sh /usr/bin/open-pointcloud-studio 2026.48.0
+      - name: Confirm that the release claims both files as point clouds
+        run: |
+          for f in room.pcd hopper.pcd; do
+            gio info -a standard::content-type "$f" | grep -F 'standard::content-type: application/x-pcd'
+          done
+      - name: Install the proposed MIME metadata and check the actual desktop database
+        run: |
+          sudo install -m 0644 native/packaging/linux/org.openaec.OpenPointcloudStudio.mime.xml /usr/share/mime/packages/org.openaec.OpenPointcloudStudio.xml
+          sudo update-mime-database /usr/share/mime
+          gio info -a standard::content-type room.pcd | grep -F 'standard::content-type: application/x-pcd'
+          gio info -a standard::content-type hopper.pcd | grep -F 'standard::content-type: image/x-photo-cd'
+          bash native/packaging/linux/check-file-types.sh "$RUNNER_TEMP/smoke"
