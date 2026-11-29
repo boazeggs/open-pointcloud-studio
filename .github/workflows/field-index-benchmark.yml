@@ -1,0 +1,55 @@
+name: Run the same field index benchmark on the release and integration
+on:
+  push:
+    branches: [validation/field-index-benchmark-48]
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: amd64
+            release_sha: 4dc14733f7f5596702bbde441da225639d1be090687c8ac693f99e06a03320a2
+            artifact: '15322168570'
+            artifact_sha: b561609dfd88ca5afa14465d34316d5dadad4f54eb35b9f2e53d5022fb9f6371
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+            release_sha: 5da06c7532b2e803d19b698f631f3d8b4a7411cb70c000133de930a5f2589cc6
+            artifact: '15322168735'
+            artifact_sha: 8b184e3055009a27d4c41274d6483625d1b9bb3db30ac63458ea617f0147a9ba
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    env:
+      ARCH: ${{ matrix.arch }}
+      RELEASE_SHA: ${{ matrix.release_sha }}
+      ARTIFACT: ${{ matrix.artifact }}
+      ARTIFACT_SHA: ${{ matrix.artifact_sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify published and integration packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          file="open-pointcloud-studio_2026.48.0_linux-$ARCH.tar.gz"
+          mkdir -p release candidate proof
+          curl -fsSL --retry 3 "https://github.com/OpenAEC-Foundation/open-pointcloud-studio/releases/download/v2026.48.0/$file" -o "$RUNNER_TEMP/$file"
+          echo "$RELEASE_SHA  $RUNNER_TEMP/$file" | sha256sum -c -
+          tar xzf "$RUNNER_TEMP/$file" -C release --strip-components=1
+          gh api "repos/OpenAEC-Foundation/open-pointcloud-studio/actions/artifacts/$ARTIFACT/zip" > "$RUNNER_TEMP/candidate.zip"
+          echo "$ARTIFACT_SHA  $RUNNER_TEMP/candidate.zip" | sha256sum -c -
+          unzip -p "$RUNNER_TEMP/candidate.zip" "*linux-$ARCH.tar.gz" > "$RUNNER_TEMP/candidate.tar.gz"
+          tar xzf "$RUNNER_TEMP/candidate.tar.gz" -C candidate --strip-components=1
+      - name: Check fresh builds and reuse with the real PCL and pye57 scans
+        run: |
+          for version in release candidate; do
+            python3 native/validation/index-benchmark/run.py "$version/open-pointcloud-studio" --storage "GitHub $ImageOS VM, inputs and cache under temporary directory on $(findmnt -no FSTYPE -T /tmp)" > "proof/$version.json"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: field-benchmark-${{ matrix.arch }}
+          path: proof/*.json
