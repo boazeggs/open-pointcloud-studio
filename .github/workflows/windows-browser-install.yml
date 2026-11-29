@@ -1,0 +1,28 @@
+name: Verify Windows 11 first installation after an Edge download
+on:
+  push:
+    branches: [validation/win11-edge-48]
+permissions:
+  contents: read
+jobs:
+  first-install:
+    runs-on: windows-11-arm
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Download in Edge and complete the interactive setup
+        shell: powershell
+        run: .\native\packaging\windows-browser-install.ps1
+      - name: Open the public PCL room scan with the installed viewer
+        shell: pwsh
+        run: |
+          curl.exe -fsSL --retry 3 https://raw.githubusercontent.com/PointCloudLibrary/data/084fa0e260580cc765ded83de4ec3f495f1d6f1e/tutorials/room_scan1.pcd -o "$env:RUNNER_TEMP/room.pcd"
+          if ($LASTEXITCODE) { throw "Cannot fetch fixture" }
+          python native/packaging/check-room-install.py "$env:LOCALAPPDATA/Programs/Open Pointcloud Studio/open-pointcloud-studio.exe" "$env:RUNNER_TEMP/room.pcd" proof
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-11-edge
+          path: proof/
