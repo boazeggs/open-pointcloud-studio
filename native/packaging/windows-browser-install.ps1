@@ -65,7 +65,13 @@ if (!(Test-Path $dst)) {
     Screenshot 'download-status'
     throw 'Edge did not complete the download'
 }
-$zone=Get-Content -LiteralPath $dst -Stream Zone.Identifier
+# Edge may publish the final name just before it finishes the origin stream.
+$end=(Get-Date).AddSeconds(30)
+do {
+    $zone=@(Get-Content -LiteralPath $dst -Stream Zone.Identifier -ErrorAction SilentlyContinue)
+    if ('ZoneId=3' -in $zone) { break }
+    Start-Sleep -Milliseconds 400
+} until ((Get-Date) -ge $end)
 if ('ZoneId=3' -notin $zone) { throw 'Missing internet zone on download' }
 # The origin URL can contain temporary redirect parameters. Record the zone only.
 Write-Host 'Edge downloaded the installer with ZoneId=3'
