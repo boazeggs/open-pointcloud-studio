@@ -118,7 +118,7 @@ def run():
     print("Browser download:",download.name,download.stat().st_size,digest,flush=True)
 
     x("windowactivate","--sync",wid)
-    subprocess.Popen(["thunar","--select",download],stdout=subprocess.DEVNULL)
+    subprocess.Popen(["thunar",download.parent],stdout=subprocess.DEVNULL)
     files = wait(lambda: window("--class","thunar"),"Downloads window")
     x("windowmove",files,20,140,"windowsize",files,640,500,"windowactivate","--sync",files)
     x("key","ctrl+2")
