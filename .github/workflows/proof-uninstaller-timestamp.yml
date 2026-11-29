@@ -1,0 +1,72 @@
+name: Verify RFC 3161 timestamps after installing the Windows package
+on:
+  push:
+    branches: [validation/windows-uninstaller-timestamp]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify the published portable package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          gh release download v2026.48.0 -R OpenAEC-Foundation/open-pointcloud-studio -p '*_windows-x64.zip' -D assets
+          if ($LASTEXITCODE) { throw 'Release download failed' }
+          $zip = Get-Item assets/*_windows-x64.zip
+          if ((Get-FileHash $zip.FullName).Hash -ne '09b95cb0e1a418a39c924132319fdfb00949d9d22de2c301ed64e6bc14355602') {
+            throw 'Portable ZIP digest mismatch'
+          }
+          Expand-Archive $zip.FullName "$env:RUNNER_TEMP\source"
+      - name: Timestamp the installer and embedded uninstaller using an ephemeral signer
+        shell: pwsh
+        run: |
+          $sdk = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" |
+            Sort-Object FullName | Select-Object -Last 1
+          $env:SIGNTOOL = $sdk.FullName
+          $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=Ephemeral Studio packaging test' -CertStoreLocation Cert:\CurrentUser\My
+          $env:CERT_ID = $cert.Thumbprint
+          $public = Export-Certificate -Cert $cert -FilePath "$env:RUNNER_TEMP\proof.cer"
+          Import-Certificate -FilePath $public.FullName -CertStoreLocation Cert:\LocalMachine\Root | Out-Null
+          $signer = "$env:RUNNER_TEMP\sign package.ps1"
+          @'
+          param([Parameter(Mandatory)][string]$Path)
+          & $env:SIGNTOOL sign /sha1 $env:CERT_ID /fd SHA256 /tr http://timestamp.acs.microsoft.com /td SHA256 $Path
+          exit $LASTEXITCODE
+          '@ | Set-Content $signer
+          $source = "$env:RUNNER_TEMP\source\open-pointcloud-studio_2026.48.0_windows-x64"
+          $options = @('/DAppVersion=2026.48.0', "/DSourceDir=$source", "/DOutputDir=$env:RUNNER_TEMP\rebuilt",
+            '/DSignRelease', ('/SOpenAEC=pwsh.exe -NoProfile -NonInteractive -File $q{0}$q $f' -f $signer))
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" @options native\installer\windows.iss
+          if ($LASTEXITCODE) { throw 'Inno Setup failed' }
+          $setup = (Get-Item "$env:RUNNER_TEMP\rebuilt\*_x64-setup.exe").FullName
+          $dir = "$env:RUNNER_TEMP\test-install"
+          $installed = Start-Process $setup -ArgumentList @('/CURRENTUSER','/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=$dir") -Wait -PassThru
+          if ($installed.ExitCode) { throw "Setup returned $($installed.ExitCode)" }
+          $evidence = foreach ($file in $setup, "$dir\unins000.exe", "$dir\open-pointcloud-studio.exe", "$dir\OpenCADStudio.exe") {
+            $leaf = Split-Path -Leaf $file
+            $sig = Get-AuthenticodeSignature -FilePath $file
+            if ($sig.Status -ne 'Valid' -or -not $sig.TimeStamperCertificate) { throw "Signature or timestamp missing on $leaf" }
+            if ($leaf -in 'open-pointcloud-studio.exe','OpenCADStudio.exe') {
+              if ((Get-FileHash $file).Hash -ne (Get-FileHash "$source\$leaf").Hash) { throw "$leaf changed during installation" }
+            } elseif ($sig.SignerCertificate.Thumbprint -ne $cert.Thumbprint) { throw "Unexpected test signer on $leaf" }
+            $detail = & $env:SIGNTOOL verify /pa /tw /v $file 2>&1
+            if ($LASTEXITCODE) { throw ($detail -join [Environment]::NewLine) }
+            $time = $detail | Select-String -SimpleMatch 'The signature is timestamped:' | Select-Object -First 1
+            if (-not $time) { throw "Missing verified timestamp for $leaf" }
+            [PSCustomObject]@{file=$leaf; status="$($sig.Status)"; signer=$sig.SignerCertificate.Subject; tsa=$sig.TimeStamperCertificate.Subject; timestamp=$time.Line.Trim(); sha256=(Get-FileHash $file).Hash}
+          }
+          $remove = Start-Process "$dir\unins000.exe" -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait -PassThru
+          if ($remove.ExitCode) { throw "Uninstall returned $($remove.ExitCode)" }
+          for ($i=0; $i -lt 30 -and (Test-Path $dir); $i++) { Start-Sleep -Seconds 1 }
+          if (Test-Path $dir) { throw 'Installed directory still exists' }
+          $evidence | ConvertTo-Json | Set-Content -Encoding utf8 timestamps.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-timestamps
+          path: timestamps.json
+          if-no-files-found: error
