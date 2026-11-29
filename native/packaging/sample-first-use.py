@@ -75,10 +75,13 @@ def source_points():
     header, packed = data.split(b"DATA binary_compressed\n", 1)
     assert b"FIELDS x y z\n" in header and b"SIZE 4 4 4\n" in header
     size, raw_size = struct.unpack_from("<II", packed)
-    assert len(packed) == size + 8 and raw_size == 112586 * 12
+    # The pinned PCL file has 3,911 zero padding bytes after the LZF stream.
+    compressed = packed[8:8+size]
+    assert len(compressed) == size and raw_size == 112586 * 12
+    assert packed[8+size:] == bytes(3911)
     lib = ctypes.CDLL(ctypes.util.find_library("lzf"))
     raw = ctypes.create_string_buffer(raw_size)
-    assert lib.lzf_decompress(packed[8:], size, raw, raw_size) == raw_size
+    assert lib.lzf_decompress(compressed, size, raw, raw_size) == raw_size
     coords = struct.unpack("<" + str(raw_size//4) + "f", raw.raw)
     n = raw_size//12
     return set(zip(coords[:n], coords[n:2*n], coords[2*n:]))
