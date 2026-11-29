@@ -10,6 +10,31 @@ function Screenshot([string]$name) {
         $bmp.Save((Join-Path $proof "$name.png"),[Drawing.Imaging.ImageFormat]::Png)
     } finally { $gfx.Dispose(); $bmp.Dispose() }
 }
+# A newly provisioned Windows desktop can have its privacy setup in front.
+# Ask the installer window itself to render each page into the bitmap.
+Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+public static class WizardWindow {
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Rect { public int Left, Top, Right, Bottom; }
+    [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out Rect r);
+    [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr dc, uint flags);
+}
+'@
+function SaveWizard($window,[string]$name) {
+    $h=[IntPtr]$window.Current.NativeWindowHandle
+    $rect=New-Object WizardWindow+Rect
+    if (![WizardWindow]::GetWindowRect($h,[ref]$rect)) { throw 'Cannot read wizard bounds' }
+    $bmp=New-Object Drawing.Bitmap ($rect.Right-$rect.Left),($rect.Bottom-$rect.Top)
+    $gfx=[Drawing.Graphics]::FromImage($bmp)
+    $dc=$gfx.GetHdc()
+    try {
+        if (![WizardWindow]::PrintWindow($h,$dc,2)) { throw 'Cannot render wizard' }
+    } finally { $gfx.ReleaseHdc($dc); $gfx.Dispose() }
+    try { $bmp.Save((Join-Path $proof "$name.png"),[Drawing.Imaging.ImageFormat]::Png) }
+    finally { $bmp.Dispose() }
+}
 function Windows {
     [Windows.Automation.AutomationElement]::RootElement.FindAll([Windows.Automation.TreeScope]::Children,[Windows.Automation.Condition]::TrueCondition)
 }
@@ -81,7 +106,7 @@ while ((Get-Date) -lt $until -and !$finished) {
         $key=($labels | Where-Object { $_ -match 'License Agreement|Select Destination|Additional Tasks|Ready to Install|Completing|Welcome' } | Select-Object -First 1)
         if (!$key) { $key=$next.Current.Name }
         if (!$seen.ContainsKey($key)) {
-            $seen[$key]=$true; $n++; Screenshot "wizard-$n"; Write-Host "Wizard page $key"
+            $seen[$key]=$true; $n++; SaveWizard $win "wizard-$n"; Write-Host "Wizard page $key"
         }
         $finish=$next.Current.Name -eq 'Finish'
         Press $next
@@ -94,6 +119,8 @@ if (!$finished) {
     (Windows) | ForEach-Object { Write-Host $_.Current.Name }
     throw 'Wizard did not reach Finish'
 }
+$different=@(Get-ChildItem "$proof/wizard-*.png" | Get-FileHash | Select-Object -ExpandProperty Hash -Unique)
+if ($different.Count -lt 4) { throw 'Expected distinct images of the installation pages' }
 if (!(Test-Path $target)) { throw 'Installed executable missing' }
 $installed=Get-AuthenticodeSignature $target
 if ($installed.Status -ne 'Valid' -or $installed.SignerCertificate.Thumbprint -ne $sig.SignerCertificate.Thumbprint) { throw 'Unexpected installed signature' }
