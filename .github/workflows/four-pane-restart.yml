@@ -1,7 +1,7 @@
 name: Build and restore a four-pane layout with the Windows mouse
 on:
   push:
-    branches: [validation/windows-four-pane-drag-101]
+    branches: [validation/windows-four-pane-drag-release-48]
 permissions:
   contents: read
   actions: read
@@ -12,9 +12,8 @@ jobs:
       matrix:
         include:
           - runner: windows-2025
-            artifact: '15310200222'
-            digest: 756e490eaed9483b214511d3eb6d14188faaa534ce17e0948a72877bcceb9840
-            binary: open-pointcloud-studio.exe
+            digest: 09b95cb0e1a418a39c924132319fdfb00949d9d22de2c301ed64e6bc14355602
+            binary: open-pointcloud-studio_2026.48.0_windows-x64/open-pointcloud-studio.exe
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 12
     defaults:
@@ -25,13 +24,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Verify the native build from integration run 46257994327
+      - name: Verify the published v2026.48.0 Windows package
         env:
           GH_TOKEN: ${{ github.token }}
-          ARTIFACT: ${{ matrix.artifact }}
           DIGEST: ${{ matrix.digest }}
         run: |
-          gh api "repos/OpenAEC-Foundation/open-pointcloud-studio/actions/artifacts/$ARTIFACT/zip" > build.zip
+          gh release download v2026.48.0 -R OpenAEC-Foundation/open-pointcloud-studio --pattern open-pointcloud-studio_2026.48.0_windows-x64.zip --output build.zip
           python -c "import hashlib,os; assert hashlib.file_digest(open('build.zip','rb'),'sha256').hexdigest()==os.environ['DIGEST']"
           unzip -q build.zip -d bin
           chmod +x bin/${{ matrix.binary }}
