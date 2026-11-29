@@ -1,0 +1,43 @@
+name: Open the sample through the browser, drop the file and measure it
+on:
+  push:
+    branches: [validation/sample-first-use-101]
+permissions:
+  contents: read
+jobs:
+  first-use:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Fetch the exact Linux binary from the integration checks
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api repos/OpenAEC-Foundation/open-pointcloud-studio/actions/artifacts/15322812076/zip > "$RUNNER_TEMP/linux.zip"
+          echo "e17dcb34125d16304b63ded46e46cd8010ec7b600b84364bdda667623d891740  $RUNNER_TEMP/linux.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/linux.zip" -d "$RUNNER_TEMP/studio"
+          chmod +x "$RUNNER_TEMP/studio/open-pointcloud-studio"
+      - name: Prepare a fresh graphical session
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends openbox thunar xvfb xdotool tesseract-ocr python3-pil liblzf1 mesa-vulkan-drivers
+          mkdir -p proof "$HOME/Downloads"
+          xdg-mime default google-chrome.desktop x-scheme-handler/https
+          google-chrome --version
+      - name: Use the sample link, drag from Downloads and pick two measured points
+        env:
+          XDG_SESSION_TYPE: x11
+          GDK_BACKEND: x11
+          WGPU_BACKEND: vulkan
+          LIBGL_ALWAYS_SOFTWARE: 1
+          LANG: en_US.UTF-8
+        run: |
+          xvfb-run -a -s '-screen 0 1680x1050x24' dbus-run-session -- /usr/bin/python3 native/packaging/sample-first-use.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sample-first-use
+          path: proof/
