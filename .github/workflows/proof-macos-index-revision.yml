@@ -1,0 +1,39 @@
+name: Verify macOS scan index reuse and same-size source edits
+on:
+  push:
+    branches: [validation/macos-index-revision]
+permissions:
+  contents: read
+jobs:
+  index:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Identify the host and verify the published desktop binary
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir bin
+          { sw_vers; uname -m; sysctl hw.ncpu hw.memsize; system_profiler SPHardwareDataType SPStorageDataType; } > environment.txt
+          archive=open-pointcloud-studio_2026.48.0_macos-universal.tar.gz
+          gh release download v2026.48.0 -R OpenAEC-Foundation/open-pointcloud-studio -p "$archive"
+          echo "ea96258b12254f1fe9d37a411a6b01328f208472398ba5fb76d1366cd858f648  $archive" | shasum -a 256 -c -
+          tar -xzf "$archive" -C bin
+          binary=$(find bin -type f -name open-pointcloud-studio -print -quit)
+          codesign --verify --strict "$binary"
+          echo "BINARY=$PWD/$binary" >> "$GITHUB_ENV"
+      - name: Check every ordinal and coordinate before and after changing the last record
+        run: |
+          python -m pip install --only-binary=:all: numpy psutil
+          python native/validation/large-import/index-revision.py "$BINARY" --levels 100 --result result.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-index-revision
+          path: |
+            result.json
+            environment.txt
