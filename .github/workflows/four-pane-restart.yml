@@ -39,6 +39,24 @@ jobs:
           python -c "import hashlib,os; assert hashlib.file_digest(open('build.zip','rb'),'sha256').hexdigest()==os.environ['DIGEST']"
           unzip -q build.zip -d bin
           chmod +x bin/${{ matrix.binary }}
+      - name: Give both launches the same macOS desktop work area
+        if: runner.os == 'macOS'
+        run: |
+          defaults write com.apple.dock autohide -bool true
+          killall Dock
+          swift - <<'SWIFT'
+          import CoreGraphics
+          import Foundation
+          let display = CGMainDisplayID()
+          let modes = CGDisplayCopyAllDisplayModes(display, nil)! as! [CGDisplayMode]
+          print("Available desktop modes:", modes.map { "\($0.width)x\($0.height)" })
+          if let mode = modes.filter({ $0.width >= 1440 && $0.height >= 1000 })
+                             .min(by: { $0.width * $0.height < $1.width * $1.height }) {
+              guard CGDisplaySetDisplayMode(display, mode, nil) == .success else { exit(1) }
+          }
+          print("Configured desktop:", CGDisplayPixelsWide(display), CGDisplayPixelsHigh(display))
+          SWIFT
+          sleep 3
       - name: Compare four annotated panes across two native Studio processes
         run: |
           python -m pip install --only-binary=:all: numpy Pillow
