@@ -11,9 +11,19 @@ guard CGPreflightPostEventAccess() else { stop("The runner has no permission to 
 let pid = Int32(CommandLine.arguments[1])!
 let label = CommandLine.arguments[2]
 let app = NSRunningApplication(processIdentifier: pid)!
-app.activate(options: [])
-Thread.sleep(forTimeInterval: 0.4)
-guard app.isActive else { stop("Studio is not the frontmost application.") }
+// The discovery file can be published before AppKit maps the first window.
+let deadline = Date().addingTimeInterval(20)
+while true {
+    let info = CGWindowListCopyWindowInfo(.optionOnScreenOnly,kCGNullWindowID)! as! [[String:Any]]
+    if info.contains(where:{ ($0[kCGWindowOwnerPID as String] as? Int32) == pid && ($0[kCGWindowLayer as String] as? Int) == 0 }) { break }
+    guard Date() < deadline else { stop("Studio window did not appear.") }
+    Thread.sleep(forTimeInterval:0.2)
+}
+if label != "fit" {
+    app.activate(options: [.activateIgnoringOtherApps])
+    Thread.sleep(forTimeInterval:0.4)
+    guard app.isActive else { stop("Studio is not the frontmost application.") }
+}
 if label == "fit" {
     let application = AXUIElementCreateApplication(pid)
     var item: CFTypeRef?
