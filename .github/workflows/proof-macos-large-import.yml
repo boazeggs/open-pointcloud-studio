@@ -1,0 +1,56 @@
+name: Reopen a 500 million point scan in the published macOS desktop
+on:
+  push:
+    branches: [validation/macos-large-import-2026480]
+permissions:
+  contents: read
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-26-intel]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Record the runner and verify the published archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir proof bin
+          { sw_vers; uname -m; sysctl hw.ncpu hw.memsize; system_profiler SPDisplaysDataType SPStorageDataType; } > proof/environment.txt
+          archive=open-pointcloud-studio_2026.48.0_macos-universal.tar.gz
+          gh release download v2026.48.0 -R OpenAEC-Foundation/open-pointcloud-studio -p "$archive"
+          echo "ea96258b12254f1fe9d37a411a6b01328f208472398ba5fb76d1366cd858f648  $archive" | shasum -a 256 -c -
+          tar -xzf "$archive" -C bin
+          binary=$(find bin -type f -name open-pointcloud-studio -print -quit)
+          codesign --verify --strict --verbose=2 "$binary"
+          echo "BINARY=$PWD/$binary" >> "$GITHUB_ENV"
+      - name: Cancel, reopen and render with a 250000-point viewport budget
+        run: |
+          set -euo pipefail
+          python -m pip install --only-binary=:all: numpy pillow psutil
+          python native/validation/large-import/grid.py grid.ply
+          python - <<'PY'
+          import json, os, sys
+          from pathlib import Path
+          sys.path.insert(0,'native/validation/large-import')
+          from retry import check
+          dest = Path('proof').resolve()
+          result = check(Path(os.environ['BINARY']), Path('grid.ply').resolve(), 500_000_000, dest, 360, 250_000)
+          (dest/'result.json').write_text(json.dumps(result, indent=2))
+          print(json.dumps(result, indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: large-import-${{ matrix.runner }}
+          path: |
+            proof/environment.txt
+            proof/result.json
+            proof/*.png

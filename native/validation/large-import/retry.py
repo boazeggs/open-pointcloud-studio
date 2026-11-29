@@ -7,6 +7,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from urllib.request import Request, urlopen
 
@@ -20,6 +21,25 @@ def check(binary, scan, expected_points, folder, timeout, budget):
                        OPENAEC_BEHEERD="1")
     version = subprocess.check_output([binary, "--version"], text=True).strip()
     desktop = subprocess.Popen([binary, "--api-port", "0"], env=environment, stdout=sys.stderr)
+    # On Darwin, sample the desktop PID only. psutil returns RSS in bytes.
+    if sys.platform == "darwin":
+        import psutil
+        process = psutil.Process(desktop.pid)
+        done = threading.Event()
+        sampled_peak = 0
+
+        def sample():
+            nonlocal sampled_peak
+            while True:
+                try:
+                    sampled_peak = max(sampled_peak, process.memory_info().rss // 1024)
+                except psutil.NoSuchProcess:
+                    break
+                if done.wait(0.1):
+                    break
+
+        sampler = threading.Thread(target=sample, daemon=True)
+        sampler.start()
     try:
         discovery = profile / "open-pointcloud-studio-native/instances" / f"instance-{desktop.pid}.json"
         deadline = time.monotonic() + timeout
@@ -50,6 +70,8 @@ def check(binary, scan, expected_points, folder, timeout, budget):
                 time.sleep(0.1)
 
         def peak_rss_kib():
+            if sys.platform == "darwin":
+                return sampled_peak
             if os.name == "nt":
                 query = f"(Get-Process -Id {desktop.pid} -ErrorAction Stop).PeakWorkingSet64"
                 return int(subprocess.check_output(
@@ -102,8 +124,18 @@ def check(binary, scan, expected_points, folder, timeout, budget):
         if changes < 1000:
             raise RuntimeError(f"Only {changes} viewport pixels changed after rotation")
         result.update(changed_pixels=changes, peak_rss_through_render_kib=peak_rss_kib())
+        if sys.platform == "darwin":
+            for stage in ("reopen", "render"):
+                key = f"peak_rss_through_{stage}_kib"
+                result["sampled_" + key] = result.pop(key)
+            if not result["sampled_peak_rss_through_render_kib"]:
+                raise RuntimeError("No desktop memory observations")
+            result["rss_sampling_interval_seconds"] = 0.1
         return result
     finally:
+        if sys.platform == "darwin":
+            done.set()
+            sampler.join()
         desktop.terminate()
         try:
             desktop.wait(timeout=15)
