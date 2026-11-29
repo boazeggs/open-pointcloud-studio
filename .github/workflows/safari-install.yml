@@ -1,0 +1,26 @@
+name: First launch of the published macOS app after a Safari download
+on:
+  push:
+    branches: [validation/safari-published-dmg-48]
+permissions:
+  contents: read
+jobs:
+  install:
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build local dialog observer and fetch the public PCL room scan
+        run: |
+          mkdir proof
+          swiftc native/packaging/safari-dialog.swift -o "$RUNNER_TEMP/dialog"
+          curl -fsSL --retry 3 'https://raw.githubusercontent.com/PointCloudLibrary/data/084fa0e260580cc765ded83de4ec3f495f1d6f1e/tutorials/room_scan1.pcd' -o "$RUNNER_TEMP/room_scan1.pcd"
+      - name: Download through Safari, verify the installer and open the room scan
+        run: python3 -u native/packaging/safari-install.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: macos-safari
+          path: proof/
