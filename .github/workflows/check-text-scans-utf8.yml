@@ -1,0 +1,81 @@
+name: Index and export a UTF-8 marked survey CSV
+on:
+  push:
+    branches: [validation/text-scan-utf8-platforms]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            archive: linux-amd64.tar.gz
+            artifact: 15379099100
+            digest: 1e0fce8aae3c38232c206f266e3cc43af6ead54d2ed28907cd7b4a691e23e20e
+            binary: open-pointcloud-studio
+          - runner: windows-2025
+            archive: windows-x64.zip
+            artifact: 15380610413
+            digest: e62337c3a83ae9babe76668ff2d3de289009ce8847d045ea66bce9a2b212de90
+            binary: open-pointcloud-studio.exe
+          - runner: macos-26
+            archive: macos-universal.tar.gz
+            artifact: 15380426105
+            digest: 02bfea4261f031f46949e10dd7b399ea944661eaa98467c78085588bb754f496
+            binary: open-pointcloud-studio
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: OpenAEC-Foundation/open-pointcloud-studio
+      OPENBLAS_NUM_THREADS: 1
+      PYTHONUTF8: 1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Download the pinned scan, release and PR build
+        run: |
+          verify_sum() {
+            if command -v sha256sum >/dev/null; then sha256sum -c "$1"; else shasum -a 256 -c "$1"; fi
+          }
+          mkdir data release pr
+          curl -fLSs --retry 3 'https://raw.githubusercontent.com/PDAL/PDAL/20b321890db6d560d61ca432d19aebca8b24e8f2/test/data/las/autzen_trim_7.las' -o data/autzen.las
+          archive=open-pointcloud-studio_2026.48.0_${{ matrix.archive }}
+          gh release download v2026.48.0 -R "$REPO" -p "$archive" -p "$archive.sha256"
+          verify_sum "$archive.sha256"
+          if [[ "$archive" == *.zip ]]; then unzip -q "$archive" -d release; else tar -xf "$archive" -C release; fi
+          gh api "repos/$REPO/actions/artifacts/${{ matrix.artifact }}/zip" > pr.zip
+          echo '${{ matrix.digest }}  pr.zip' | verify_sum -
+          unzip -q pr.zip -d pr
+      - name: Compare the released and integration executables
+        run: |
+          released=$(find release -type f -name '${{ matrix.binary }}' -print -quit)
+          current=pr/${{ matrix.binary }}
+          chmod +x "$released" "$current"
+          python native/validation/text-scans/check_csv_utf8.py "$released" "$current" data/autzen.las
+      - uses: actions/upload-artifact@v4
+        with:
+          name: utf8-text-scans-${{ matrix.runner }}
+          path: csv-result.json
+
+      - name: Run the TLSLeAF PTX regression on Apple Silicon
+        if: runner.os == 'macOS'
+        run: |
+          test "$(uname -m)" = arm64
+          curl -fLSs --retry 3 'https://drive.usercontent.google.com/download?id=1Ov7vWFr9DxS59xYAPCWN9JeRHHdD3lP9&export=download&confirm=t' -o data/forest.ptx
+          echo 'a0d8fa08bd6cd594a4432d4effced5c270e606bda73b977b10063e85bfaf0920  data/forest.ptx' | shasum -a 256 -c -
+          released=$(find release -type f -name open-pointcloud-studio -print -quit)
+          python native/validation/ptx/check_forest_utf8.py "$released" pr/open-pointcloud-studio data/forest.ptx
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'macOS'
+        with:
+          name: utf8-forest-macos-26-arm64
+          path: forest-result.json
