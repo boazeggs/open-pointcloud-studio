@@ -1,0 +1,70 @@
+name: Read a UTF-8 BOM in the TLSLeAF forest scan
+on:
+  push:
+    branches: [validation/forest-ptx-utf8]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            archive: linux-amd64.tar.gz
+            artifact: 15366385197
+            digest: 3639994edc2820245502aab882aca669ffe3d95282fa338b8e0bc68698ad957f
+            binary: open-pointcloud-studio
+          - runner: windows-2025
+            archive: windows-x64.zip
+            artifact: 15364934764
+            digest: 1d5a09af262fe21da0ca7dc5b7e6368bdc9993bcc7fbce003cd7ff4bc1c82777
+            binary: open-pointcloud-studio.exe
+          - runner: macos-15
+            archive: macos-universal.tar.gz
+            artifact: 15367241199
+            digest: 1526711cef0d5c788e29ebfbbc860d40a022133a760d21287f7d34878a59553d
+            binary: open-pointcloud-studio
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: OpenAEC-Foundation/open-pointcloud-studio
+      OPENBLAS_NUM_THREADS: 1
+      PYTHONUTF8: 1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Download the pinned scan, release and PR build
+        run: |
+          verify_sum() {
+            if command -v sha256sum >/dev/null; then sha256sum -c "$1"; else shasum -a 256 -c "$1"; fi
+          }
+          mkdir data release pr
+          cd data
+          curl -fLSs --retry 3 'https://drive.usercontent.google.com/download?id=1Ov7vWFr9DxS59xYAPCWN9JeRHHdD3lP9&export=download&confirm=t' -o forest.ptx
+          echo 'a0d8fa08bd6cd594a4432d4effced5c270e606bda73b977b10063e85bfaf0920  forest.ptx' | verify_sum -
+          cd ..
+          archive=open-pointcloud-studio_2026.48.0_${{ matrix.archive }}
+          gh release download v2026.48.0 -R "$REPO" -p "$archive" -p "$archive.sha256"
+          verify_sum "$archive.sha256"
+          if [[ "$archive" == *.zip ]]; then unzip -q "$archive" -d release; else tar -xf "$archive" -C release; fi
+          gh api "repos/$REPO/actions/artifacts/${{ matrix.artifact }}/zip" > pr.zip
+          echo '${{ matrix.digest }}  pr.zip' | verify_sum -
+          unzip -q pr.zip -d pr
+      - name: Compare the released and integration executables
+        run: |
+          released=$(find release -type f -name '${{ matrix.binary }}' -print -quit)
+          current=pr/${{ matrix.binary }}
+          chmod +x "$released" "$current"
+          python native/validation/ptx/check_forest_utf8.py "$released" "$current" data/forest.ptx
+      - uses: actions/upload-artifact@v4
+        with:
+          name: utf8-forest-${{ matrix.runner }}
+          path: forest-result.json
