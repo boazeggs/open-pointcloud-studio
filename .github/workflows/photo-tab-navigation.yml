@@ -1,0 +1,52 @@
+name: Open a photo marker and step through the same tab
+on:
+  push:
+    branches: [validation/photo-tab-marker-navigation]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: OpenAEC-Foundation/open-pointcloud-studio
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the X11 display and input tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y xvfb xauth xdotool python3-pil mesa-vulkan-drivers
+      - name: Verify and extract the published and integration builds
+        run: |
+          mkdir release integration
+          archive=open-pointcloud-studio_2026.48.0_amd64.deb
+          gh release download v2026.48.0 -R "$REPO" -p "$archive" -p "$archive.sha256"
+          sha256sum -c "$archive.sha256"
+          sudo apt-get install -y "./$archive"
+          ln -s /usr/bin/open-pointcloud-studio release/open-pointcloud-studio
+          gh api "repos/$REPO/actions/artifacts/15334145428/zip" > integration.zip
+          echo 'b9da7856bd1104980d81211af1ded4c27a23681f819c0498f748e55058469d11  integration.zip' | sha256sum -c -
+          unzip -q integration.zip -d integration
+          chmod +x integration/open-pointcloud-studio
+      - name: Click the marker and use Page Down and Page Up
+        env:
+          WGPU_BACKEND: vulkan
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          WINIT_UNIX_BACKEND: x11
+        run: |
+          export XDG_RUNTIME_DIR="$(mktemp -d)"
+          drivers=(/usr/share/vulkan/icd.d/lvp_icd*.json)
+          export VK_ICD_FILENAMES="${drivers[0]}"
+          export XDG_SESSION_TYPE=x11
+          unset WAYLAND_DISPLAY
+          curl -fsSL -o room.pcd https://raw.githubusercontent.com/PointCloudLibrary/data/084fa0e260580cc765ded83de4ec3f495f1d6f1e/tutorials/room_scan1.pcd
+          for build in release integration; do
+            xvfb-run -a -s '-screen 0 1800x1000x24' /usr/bin/python3 native/validation/document-panes/photo-navigation.py "$build/open-pointcloud-studio" room.pcd "proof/$build"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: photo-navigation
+          path: proof/
