@@ -37,8 +37,8 @@ jobs:
         run: |
           released=$(find release -type f -name open-pointcloud-studio -print -quit)
           current=$(find candidate -type f -name open-pointcloud-studio -print -quit)
-          lipo -verify_arch x86_64 arm64 "$released"
-          lipo -verify_arch x86_64 arm64 "$current"
+          lipo "$released" -verify_arch x86_64 arm64
+          lipo "$current" -verify_arch x86_64 arm64
           python native/validation/ptx/check_forest_utf8.py "$released" "$current" data/forest.ptx
       - uses: actions/upload-artifact@v4
         with:
