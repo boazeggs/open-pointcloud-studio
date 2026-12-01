@@ -21,16 +21,16 @@ jobs:
             artifact: '15503177998'
             digest: 316304e32f4f5717e9462cf6a44b925f04c79c570c683120e143f593823bd593
             binary: open-pointcloud-studio.exe
-          - os: macos-15
-            artifact: '15505488532'
-            digest: 20850ad846ff213754365d187387055c0eee9e9b9a619c9838effcb97b67d1f3
+          - os: macos-15-intel
+            artifact: '15504198321'
+            digest: 48bb0c8fe051e79768963f442c017b5cbb186dce04befe665f8d32a9f73572ce
             binary: open-pointcloud-studio
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Verify the native archive from integration run 46673823268
+      - name: Verify the CI archive from integration commit 401b20e
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -40,6 +40,17 @@ jobs:
           gh api "repos/OpenAEC-Foundation/open-pointcloud-studio/actions/artifacts/$ARTIFACT/zip" > build.zip
           python -c 'import hashlib, os; assert hashlib.file_digest(open("build.zip", "rb"), "sha256").hexdigest() == os.environ["DIGEST"]'
           unzip -q build.zip -d bin
-          chmod +x bin/${{ matrix.binary }}
+          if [[ -f bin/${{ matrix.binary }} ]]; then chmod +x bin/${{ matrix.binary }}; fi
+      - name: Extract the Intel desktop from the universal macOS package
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          test "$(uname -m)" = x86_64
+          cd bin
+          archive=open-pointcloud-studio_2026.48.0_macos-universal.tar.gz
+          shasum -a 256 -c "$archive.sha256"
+          tar -xzf "$archive"
+          cp open-pointcloud-studio_2026.48.0_macos-universal/open-pointcloud-studio .
+          lipo -verify_arch x86_64 arm64 open-pointcloud-studio
       - name: Compare all 48 exports with the Linux reference
         run: python native/validation/glb-platform/concave.py bin/${{ matrix.binary }}
