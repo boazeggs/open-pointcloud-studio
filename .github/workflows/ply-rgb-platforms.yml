@@ -1,0 +1,50 @@
+name: Verify PLY vertex colours in desktop GLB exports
+on:
+  push:
+    branches: [validation/ply-rgb-platforms]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  export:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            artifact: '16053106617'
+            digest: c3fb503f25b6635d86868c24546cfb86a1ab325e615cba8adaf96390cef08918
+            binary: open-pointcloud-studio
+          - os: windows-latest
+            artifact: '16052813510'
+            digest: 118f8e75e0044916d3bfc2a57c1c3c02f0e1a9ed69c6dab7113a5c11bb58dca9
+            binary: open-pointcloud-studio.exe
+          - os: macos-latest
+            artifact: '16054351790'
+            digest: 7c1420355e1289901bf6ebd274d1e443f14b50f1ce4737371efd680124fd44d1
+            binary: open-pointcloud-studio
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Fetch and verify the desktop built for PR 119
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT: ${{ matrix.artifact }}
+          DIGEST: ${{ matrix.digest }}
+          BINARY: ${{ matrix.binary }}
+        run: |
+          gh api "repos/OpenAEC-Foundation/open-pointcloud-studio/actions/artifacts/$ARTIFACT/zip" > build.zip
+          python -c 'import hashlib, os; assert hashlib.file_digest(open("build.zip", "rb"), "sha256").hexdigest() == os.environ["DIGEST"]'
+          python -m zipfile -e build.zip bin
+          chmod +x "bin/$BINARY"
+      - name: Export ten fixtures and read their GLB accessors
+        run: python native/validation/ply-rgb/compare.py bin/${{ matrix.binary }} result.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ply-glb-${{ matrix.os }}
+          path: result.json
