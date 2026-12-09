@@ -1,0 +1,39 @@
+name: Verify saved photo windows on Windows
+on:
+  push:
+    branches: [validation/windows-saved-monitor-124]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  restore:
+    runs-on: windows-2025
+    timeout-minutes: 12
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify the Windows archive from native CI for PR 124
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api repos/OpenAEC-Foundation/open-pointcloud-studio/actions/artifacts/16333741275/zip > build.zip
+          echo '459b08b6a78f2d82e5c96cbb8087a002cba370dc92a9ee8ee38b44579558bbbf  build.zip' | sha256sum -c -
+          unzip -q build.zip -d bin
+      - name: Reopen the maximized photo window and recover a missing screen
+        run: |
+          python -m pip install --only-binary=:all: Pillow numpy
+          python native/validation/document-panes/restart.py bin/open-pointcloud-studio.exe --recover-photo-window --windows-monitor --output proof
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-photo-monitor-results
+          path: |
+            proof/monitor-result.json
+            proof/result.json
+            proof/camera-comparison.json
+            proof/*.png

@@ -16,6 +16,7 @@ import numpy as np
 
 parser=argparse.ArgumentParser(description=__doc__)
 parser.add_argument('binary',type=Path)
+parser.add_argument('--windows-monitor',action='store_true',help='Measure the detached Windows frame across a restart before testing a removed monitor')
 parser.add_argument('--linked',action='store_true',help='Verify linked camera indicators, photo following and persistence')
 parser.add_argument('--recover-photo-window',action='store_true',help='Tear off the photo before restart and verify its pane comes back beside the model')
 parser.add_argument('--pointer-probe',type=Path,help='Optional isolated virtual pointer helper to click pane link controls')
@@ -26,6 +27,11 @@ sources.add_argument('--photo-source',type=Path,help='Real E57 with an embedded 
 sources.add_argument('--station-source',type=Path,help='Optional real E57 with station 0 photographs')
 parser.add_argument('--output',type=Path,required=True)
 args=parser.parse_args()
+if args.windows_monitor:
+    if os.name != 'nt' or not args.recover_photo_window:
+        parser.error('--windows-monitor requires Windows and --recover-photo-window')
+    import windows_monitor
+    windows_monitor.prepare()
 if args.recover_photo_window and (args.drawings or args.sheets):
     parser.error('--recover-photo-window compares the two-pane model and photo layout')
 if args.photo_source and (args.drawings or args.sheets or args.linked):
@@ -287,6 +293,8 @@ with tempfile.TemporaryDirectory(prefix='ops-layout-restart-') as directory:
         blend=photo_state['photos']['blend']
         if args.recover_photo_window:
             api('tear_off_tab')
+            if args.windows_monitor:
+                expected_frame=windows_monitor.place_satellite(first.pid,main_windows[first.pid])
         else:
             api('show_tab',index=0)
         workspace=api('list_panes')['workspace']
@@ -303,6 +311,22 @@ with tempfile.TemporaryDirectory(prefix='ops-layout-restart-') as directory:
         # The exit handler reads the final native geometry.
         satellite['placement'] = stored_satellite['placement']
         assert saved['workspace'] == workspace
+        if args.windows_monitor:
+            placement=stored_satellite['placement']
+            report={'normal_frame':expected_frame,'placement_recorded':placement is not None}
+            report_path=output/'monitor-result.json'
+            report_path.write_text(json.dumps(report,indent=2))
+            assert placement and placement['monitor'].startswith('win32:'), 'No identifiable Windows monitor'
+            assert placement['maximized'] and placement['size']==expected_frame[2:], placement
+            middle,log,api=launch('connected-display')
+            try:
+                main_windows[middle.pid]=windows_monitor.verify_reopened(middle.pid,expected_frame)
+                current=api('list_panes')
+                assert len(current['workspace']['windows'])==2, current
+                report.update(maximized_satellite_restored=True,normal_frame_restored=True)
+                report_path.write_text(json.dumps(report,indent=2))
+            finally:
+                stop(middle,log)
         if stored_satellite['placement'] is not None:
             # Exercise the fallback even when the test monitor is still present.
             stored_satellite['placement']['monitor'] = 'unavailable-test-output'
