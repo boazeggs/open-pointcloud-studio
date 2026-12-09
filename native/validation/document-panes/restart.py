@@ -242,7 +242,8 @@ with tempfile.TemporaryDirectory(prefix='ops-layout-restart-') as directory:
                 for pane in (model_pane,photo_pane):
                     api('set_pane_linked',pane=pane['id'],linked=True)
             api('screenshot',path=str(output/'link-on.png'),base64=False,max_edge=1200,window=True)
-            assert api('status')['result']['camera']==model_before
+            after_link=api('status')['result']['camera']
+            assert after_link==model_before, (model_before,after_link)
             assert next(doc for doc in api('list_panes')['documents'] if doc['key']=='model')['linked_photo_count']==1
             off,on=visible_regions(output/'link-off.png'),visible_regions(output/'link-on.png')
             indicator=int(np.count_nonzero(np.any(np.abs(off['model']-on['model'])>10,axis=2)))
@@ -252,7 +253,8 @@ with tempfile.TemporaryDirectory(prefix='ops-layout-restart-') as directory:
             selected=api('open_panorama',index=0,station=0) if args.station_source else api('enter_photo',index=0,layer=0)
             assert selected['active_document']=='model', selected
             assert api('list_panes')['active_document']=='model'
-            assert api('status')['result']['camera']==model_before
+            after_selection=api('status')['result']['camera']
+            assert after_selection==model_before, (model_before,after_selection)
             wait_photo(api)
             api('screenshot',path=str(output/'linked-selection.png'),base64=False,max_edge=1200,window=True)
             if not args.station_source:
