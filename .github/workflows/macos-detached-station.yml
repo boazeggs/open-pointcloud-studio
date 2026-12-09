@@ -1,25 +1,37 @@
 name: Restore a detached Leica station panorama on macOS
 on:
   push:
-    branches: [validation/macos-detached-station-124]
+    branches: [validation/macos-detached-station-125]
 permissions:
   contents: read
   actions: read
 jobs:
   station:
-    runs-on: macos-26
-    timeout-minutes: 40
+    runs-on: macos-latest
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Verify the native Apple Silicon build of PR 124
+      - name: Verify the native Apple Silicon build of PR 125
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh api repos/OpenAEC-Foundation/open-pointcloud-studio/actions/artifacts/16334487355/zip > build.zip
-          echo '30c4659fadb5980f40ec5e6717e0cee6a3f6c345345e6e6d095fdb0365178e23  build.zip' | shasum -a 256 -c -
+          repo=OpenAEC-Foundation/open-pointcloud-studio
+          run=48431313291
+          head=5e841c3f3e2f24424454376edee07bec1d123a7d
+          test "$(gh api "repos/$repo/actions/runs/$run" --jq .head_sha)" = "$head"
+          for attempt in {1..70}; do
+            artifact=$(gh api "repos/$repo/actions/runs/$run/artifacts" --jq '.artifacts[] | select(.name=="open-pointcloud-studio-macos" and .expired==false) | [.id,.digest] | @tsv')
+            if [[ -n "$artifact" ]]; then break; fi
+            test "$(gh api "repos/$repo/actions/runs/$run" --jq .status)" != completed
+            sleep 20
+          done
+          test -n "$artifact"
+          read -r id digest <<< "$artifact"
+          gh api "repos/$repo/actions/artifacts/$id/zip" > build.zip
+          echo "${digest#sha256:}  build.zip" | shasum -a 256 -c -
           python -m zipfile -e build.zip bin
           chmod +x bin/open-pointcloud-studio
       - name: Prepare the Scanner2GO BLK2GO section with calibrated station images
