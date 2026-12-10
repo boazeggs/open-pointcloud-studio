@@ -1,0 +1,42 @@
+name: Verify the point budget on the classified Autzen LAS
+on:
+  push:
+    branches: [validation/windows-autzen-point-budget-121]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  compare:
+    runs-on: windows-2025
+    timeout-minutes: 12
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Fetch and verify the two Windows binaries and the unchanged PDAL input
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          repo=OpenAEC-Foundation/open-pointcloud-studio
+          gh api "repos/$repo/actions/artifacts/15707188044/zip" > main.zip
+          gh api "repos/$repo/actions/artifacts/16158786062/zip" > candidate.zip
+          echo 'cef600c10c040a346bf33068a245ecad1a3bcf3876ea569a79315bbc3e90c719  main.zip' | sha256sum -c -
+          echo 'd61de7ddb2990ee7d477bdfad590a6459a817728a75faf673cd48757f931dbce  candidate.zip' | sha256sum -c -
+          python -m zipfile -e main.zip main-bin
+          python -m zipfile -e candidate.zip pr-bin
+          curl --fail --location --retry 2 -o scan.las https://raw.githubusercontent.com/PDAL/PDAL/7a7f3e3b31fd042e24e8648705346bd4e1ad6416/test/data/las/autzen_trim.las
+      - name: Compare filtered ground at both budgets in both native apps
+        run: |
+          python -m pip install --only-binary=:all: Pillow numpy
+          python native/validation/point-budget/windows_autzen.py scan.las main-bin/open-pointcloud-studio.exe pr-bin/open-pointcloud-studio.exe proof
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-autzen-measurements
+          path: |
+            proof/measurements.json
+            proof/*/*.png
