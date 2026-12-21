@@ -9,7 +9,7 @@ import tempfile
 from pathlib import Path
 
 REPOSITORY = 'OpenAEC-Foundation/open-pointcloud-studio'
-VERSIONS = ('2026.45.1', '2026.48.0')
+VERSIONS = ('2026.48.0', '2026.52.0')
 
 
 def digest(path):
