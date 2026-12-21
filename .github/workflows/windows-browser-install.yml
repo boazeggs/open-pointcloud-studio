@@ -1,7 +1,7 @@
 name: Verify Windows 11 first installation after an Edge download
 on:
   push:
-    branches: [validation/win11-edge-48]
+    branches: [validation/win11-edge-52]
 permissions:
   contents: read
 jobs:

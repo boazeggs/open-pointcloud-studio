@@ -48,14 +48,14 @@ function Press($item) {
 }
 $os=Get-CimInstance Win32_OperatingSystem
 Write-Host "$($os.Caption) $($os.Version) $($os.BuildNumber); architecture $env:PROCESSOR_ARCHITECTURE"
-$asset='open-pointcloud-studio_2026.48.0_x64-setup.exe'
+$asset='open-pointcloud-studio_2026.52.0_x64-setup.exe'
 $dst=Join-Path "$env:USERPROFILE\Downloads" $asset
 $target=Join-Path $env:LOCALAPPDATA 'Programs\Open Pointcloud Studio\open-pointcloud-studio.exe'
 if ((Test-Path $dst) -or (Test-Path $target)) { throw 'Expected a fresh installation' }
 $edge=@("${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe","$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
 if (!$edge) { throw 'Edge missing' }
 Write-Host "Edge $((Get-Item $edge).VersionInfo.ProductVersion)"
-$url="https://github.com/OpenAEC-Foundation/open-pointcloud-studio/releases/download/v2026.48.0/$asset"
+$url="https://github.com/OpenAEC-Foundation/open-pointcloud-studio/releases/download/v2026.52.0/$asset"
 Start-Process $edge -ArgumentList @('--no-first-run',"$url")
 $end=(Get-Date).AddSeconds(95)
 while (!(Test-Path -LiteralPath $dst) -and (Get-Date) -lt $end) { Start-Sleep 1 }
@@ -76,7 +76,7 @@ if ('ZoneId=3' -notin $zone) { throw 'Missing internet zone on download' }
 # The origin URL can contain temporary redirect parameters. Record the zone only.
 Write-Host 'Edge downloaded the installer with ZoneId=3'
 $sha=(Get-FileHash $dst).Hash
-if ($sha -ne '6e7aa372e05f951fdbf0d3aa595f0beda400afbe323dde4c7b7c77e9eb35014c') { throw "Unexpected digest $sha" }
+if ($sha -ne 'dbfbe420decdd3846356ace02cf93f145d361e0ecea98ee4a3e7bd16121224c7') { throw "Unexpected digest $sha" }
 $sig=Get-AuthenticodeSignature $dst
 if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'Impertio Studio B\.V\.' -or !$sig.TimeStamperCertificate) { throw "Unexpected signature $($sig.Status)" }
 Write-Host "SHA256 $sha; Authenticode $($sig.Status); $($sig.SignerCertificate.Subject); timestamp $($sig.TimeStamperCertificate.Subject)"
@@ -96,7 +96,7 @@ while ((Get-Date) -lt $until -and !$finished) {
         $controls=$win.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.Condition]::TrueCondition)
         $labels=@($controls | ForEach-Object { $_.Current.Name })
         if ($title -like '*Security Warning*') {
-            if (($labels -join ' ') -notmatch 'open-pointcloud-studio_2026.48.0_x64-setup.exe') { continue }
+            if (($labels -join ' ') -notmatch 'open-pointcloud-studio_2026.52.0_x64-setup.exe') { continue }
             $run=$controls | Where-Object {$_.Current.Name -eq 'Run'} | Select-Object -First 1
             if ($run) { Screenshot 'shell-warning'; Press $run }
             continue

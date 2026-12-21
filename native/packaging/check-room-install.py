@@ -30,7 +30,7 @@ def main():
     try:
         started = server.request("initialize", {"protocolVersion": "2025-11-25",
                                  "clientInfo": {"name": "installed-room-scan", "version": "1"}, "capabilities": {}})
-        assert started["serverInfo"]["version"] == "2026.48.0"
+        assert started["serverInfo"]["version"] == "2026.52.0"
         server.notify("notifications/initialized")
         window = server.tool("start_instance", files=[str(scan)])["started"]["pid"]
         for _ in range(120):
